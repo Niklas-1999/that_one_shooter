@@ -17,11 +17,11 @@ export const toughness = (n) => 0.45 * (1 + 0.012 * (n - 1));
 export function knobs(info) {
   const r = info.ramp;
   return {
-    pressure: 0.42 + 0.46 * r,      // share of the squad's DPS the horde soaks up
+    pressure: 0.36 + 0.24 * r,      // share of the squad's DPS the horde soaks up
     crateSec: 1.2 + 0.6 * r,        // seconds of full DPS to crack a supply crate
-    interval: 4.6 + 0.8 * r,        // seconds between supply drops
-    collect: 0.75,                  // share of upgrades the virtual player gets
-    wallK: 0.8 + 1.5 * r,           // barricade damage multiplier
+    interval: 3.6 + 0.6 * r,        // seconds between supply drops
+    collect: 0.4,                   // share of upgrades the virtual player gets
+    wallK: 0.6 + 0.6 * r,           // barricade damage multiplier
     countCap: Math.min(40, 10 + 0.25 * info.n), // max zombies spawned per second (more = bigger horde, weaker zombies)
   };
 }

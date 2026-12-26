@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-import { MAX_VISIBLE_SOLDIERS, MAX_SOLDIERS, OVERFLOW_DMG, BULLET_Y, WEAPONS, MAX_WEAPON, ENEMY_TYPES, SKINS, COMBO_WORDS, ITEMS, weaponDps, lin } from './config.js';
+import { MAX_VISIBLE_SOLDIERS, MAX_SOLDIERS, OVERFLOW_DMG, BULLET_Y, WEAPONS, MAX_WEAPON, ENEMY_TYPES, SKINS, COMBO_STEPS, ITEMS, weaponDps, lin } from './config.js';
 import { levelInfo, MODE_INFO } from './regions.js';
 import { clamp, damp, rand, easeOutBack, fmt, isTouch } from './utils.js';
 import { World } from './world.js';
@@ -31,6 +31,12 @@ const QUALITY = {
 };
 const ORDER = ['low', 'medium', 'high'];
 const MODES = { defense: DefenseMode, boss: DefenseMode, run: RunMode, drive: DriveMode };
+/** Extra hit radius for bullets (their visual width), so near-misses still connect. */
+const BULLET_PAD = 0.22;
+
+/** Walk-cycle rate for a zombie's actual speed: faster movers take longer, quicker strides. */
+const gaitRate = (e) => Math.pow(e.speed / e.T.gait, 0.65);
+
 const BLOOD = [[0.5, 0.03, 0.05], [0.36, 0.02, 0.04], [0.62, 0.08, 0.06]];
 const SOLDIER_DEBRIS = [[0.18, 0.45, 1.0], [0.15, 0.22, 0.45], [0.95, 0.76, 0.49]];
 const GRID = 2;
@@ -441,6 +447,7 @@ export class Game {
       flash: 0, attack: 0, biteT: 0, kx: 0, kz: 0, stagger: 0, active: !!o.active, contact: false, dead: false,
       spawn: o.spawn ?? 1, dmgAcc: 0, dmgT: 0, stepPh: 0, face: 0, lane: o.lane || 0, wander: rand(0, 6.28),
     };
+    if (o.scaleMul) { e.scale *= o.scaleMul; e.r *= o.scaleMul; }
     this.enemies.push(e);
     return e;
   }
@@ -480,7 +487,7 @@ export class Game {
         e.dmgAcc = 0; e.dmgT = 0.18;
       }
       if (e.type === 'boss' && e.active && !e.contact) {
-        const ph = (e.phase + this.time * 4.2 * (e.speed / 1.0)) / Math.PI;
+        const ph = (e.phase + this.time * 4.2 * gaitRate(e)) / Math.PI;
         const step = Math.floor(ph);
         if (step !== e.stepPh) { e.stepPh = step; Audio.play('boss_stomp', { vol: 0.7, rev: 0.3 }); this.addTrauma(0.12); }
       }
@@ -635,10 +642,10 @@ export class Game {
     C.t = 1.6;
     if (C.n > C.best) C.best = C.n;
     this.ui.setCombo(C.n);
-    const next = COMBO_WORDS[C.word];
-    if (next && C.n >= next[0]) {
+    const next = COMBO_STEPS[C.word];
+    if (next && C.n >= next) {
+      // milestone: just a chime, no banner (the corner counter shows the streak)
       C.word++;
-      this.ui.toast(next[1], C.n + ' KILL COMBO', next[2]);
       Audio.play('combo', { vol: 0.75, rate: 1 + C.word * 0.06, jitter: 0, rev: 0.35 });
       this.haptic(20);
     }
@@ -649,7 +656,6 @@ export class Game {
     if (C.n <= 0) return;
     C.t -= dt;
     if (C.t <= 0) {
-      if (C.n >= 15) this.ui.comboEnd(C.n);
       C.n = 0; C.word = 0;
       this.ui.setCombo(0);
       Save.data.stats.bestCombo = Math.max(Save.data.stats.bestCombo, C.best);
@@ -676,6 +682,7 @@ export class Game {
     while (this.fireAcc >= 1) {
       this.fireAcc -= 1;
       const i = this.fireIdx++ % n;
+      // soldiers always fire straight ahead: positioning is the aiming
       let gx, gz, aim = 0;
       if (M.gunPos) { const g = M.gunPos(i); gx = g[0]; gz = g[1]; aim = g[2] || 0; }
       else {
@@ -683,7 +690,6 @@ export class Game {
         if (s.spawn < 0.5) continue;
         gx = this.sq.x + s.ox + 0.07; gz = this.sq.z + s.oz - 0.45 - 0.5 * w.gunLen;
         s.recoil = 1;
-        if (M.aim) aim = M.aim(gx, gz);
       }
       for (let p = 0; p < w.pellets; p++) {
         let a = aim + (Math.random() - 0.5) * 2 * w.spread;
@@ -721,7 +727,8 @@ export class Game {
           let t = ((e.x - px) * sx + (e.z - pz) * sz) / sl2;
           t = t < 0 ? 0 : t > 1 ? 1 : t;
           const dx = px + sx * t - e.x, dz = pz + sz * t - e.z;
-          if (dx * dx + dz * dz > e.r * e.r) continue;
+          const rr = e.r + BULLET_PAD;
+          if (dx * dx + dz * dz > rr * rr) continue;
           if (B.hitMask[i] && B.hitMask[i].includes(e)) continue;
           if (t < btT) { btT = t; best = e; bt = 1; }
         }
@@ -793,7 +800,8 @@ export class Game {
     Audio.play('crate_break', { vol: 0.8, pan: c.x / 9, rev: 0.25 });
     this.addTrauma(0.2);
     if (!reward) return;
-    this.applyItem(c.kind, { amount: c.amount, value: c.value });
+    if (this.mode.dropItem) this.mode.dropItem(c);     // the mode delivers it (e.g. on a conveyor)
+    else this.applyItem(c.kind, { amount: c.amount, value: c.value });
     this.mode.onCrateBroken?.(c);
   }
 
@@ -1072,7 +1080,7 @@ export class Game {
       if (e.dead || n++ > budget) continue;
       const sp = e.spawn < 1 ? easeOutBack(e.spawn) : 1;
       const walking = e.active && !e.contact;
-      const anim = walking ? (e.type === 'boss' ? 4.2 * e.speed : e.type === 'runner' ? 14 : e.type === 'brute' ? 6.5 : 8.5) * (e.stagger > 0 ? 0.3 : 1) : 1.5;
+      const anim = walking ? (e.type === 'boss' ? 4.2 : e.type === 'runner' ? 14 : e.type === 'brute' ? 6.5 : 8.5) * gaitRate(e) * (e.stagger > 0 ? 0.3 : 1) : 1.5;
       const lean = e.type === 'runner' && walking ? 0.25 : 0;
       E.push(e.x, e.y, e.z, e.face + Math.sin(this.time * 2 + e.phase) * 0.1, e.scale * sp, e.phase, anim, e.flash, e.attack, e.skin, e.acc, e.cloth, lean - e.flash * 0.18, 0, e.sx);
     }

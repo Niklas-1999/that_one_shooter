@@ -8,6 +8,7 @@ import { Audio } from './audio.js';
 const NODE_GAP = 112;      // px between nodes
 const HEADER = 150;        // px region banner
 const SEC_H = HEADER + NODE_GAP * 10 + 40;
+const FOOT = 150;          // px of ground below level 1, so the PLAY button never covers it
 
 export const MODE_ICONS = {
   shield: `<svg viewBox="0 0 32 32"><path d="M16 3l11 4v8c0 7-5 12-11 14C10 27 5 22 5 15V7z" fill="#fff"/><path d="M16 7l7 2.6V15c0 4.6-3 8-7 9.6z" fill="#9fc8ff"/></svg>`,
@@ -57,12 +58,13 @@ export class MapView {
   build() {
     const inner = this.inner;
     inner.innerHTML = '';
-    inner.style.height = SEC_H * REGIONS.length + 'px';
+    inner.style.height = SEC_H * REGIONS.length + FOOT + 'px';
+    inner.style.background = REGIONS[0].map[1];
     this.sections = [];
     REGIONS.forEach((reg, ri) => {
       const sec = document.createElement('div');
       sec.className = 'map-sec';
-      sec.style.bottom = ri * SEC_H + 'px';
+      sec.style.bottom = FOOT + ri * SEC_H + 'px';
       sec.style.height = SEC_H + 'px';
       sec.style.background = `linear-gradient(to top, ${reg.map[1]}, ${reg.map[0]} 55%, ${reg.map[0]})`;
       // decorations
@@ -190,8 +192,8 @@ export class MapView {
   scrollTo(n, smooth) {
     const info = levelInfo(n);
     const [, y] = this.nodePos(n);
-    const fromBottom = info.ri * SEC_H + y;
-    const total = SEC_H * REGIONS.length;
+    const fromBottom = FOOT + info.ri * SEC_H + y;
+    const total = FOOT + SEC_H * REGIONS.length;
     const top = total - fromBottom - this.scroll.clientHeight * 0.55;
     this.scroll.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
   }

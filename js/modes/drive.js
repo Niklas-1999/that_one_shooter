@@ -17,6 +17,7 @@ const CAR_HW = 1.15;          // half width
 const CAR_FRONT = 2.5;        // nose distance ahead of the car origin
 const CAR_BACK = 2.6;
 const BOOST_T = 3.4;
+const ARENA = 40;             // boss standoff this far before the finish line
 
 export class DriveMode {
   constructor(game, info) {
@@ -53,7 +54,7 @@ export class DriveMode {
         ev.push({ t: 'z', type, x: clamp(cx + r.range(-w, w), -ROAD + 0.5, ROAD - 0.5), z: z0 - r() * depth, hp: ENEMY_TYPES[type].hp * this.S });
       }
     };
-    while (z > end + 40) {
+    while (z > end + ARENA + 110) {
       const roll = r();
       const dens = 1 + n * 0.012 + 0.5 * this.info.ramp;
       if (roll < 0.36) {
@@ -106,6 +107,7 @@ export class DriveMode {
     this.events = ev.sort((a, b) => b.z - a.z);
     this.evIdx = 0;
     this.finishZ = end;
+    this.arenaZ = end + ARENA;
     this.hpZ = hpZ;
   }
 
@@ -175,9 +177,13 @@ export class DriveMode {
     if (c.boost > 0) { c.boost -= dt; c.nitro = Math.max(0, c.boost / BOOST_T); }
     else if (c.nitro >= 1) this.startBoost();
     c.boostK = damp(c.boostK, c.boost > 0 ? 1 : 0, 6, dt);
-    const vt = c.boost > 0 ? 27 + this.n * 0.03 : this.base;
-    c.v = damp(c.v, vt, c.boost > 0 ? 3 : c.v < vt ? 0.9 : 2, dt);
+    if (this.bossPhase && !this.bossDead) this.bossDrive(dt);
+    else {
+      const vt = c.boost > 0 ? 27 + this.n * 0.03 : this.base;
+      c.v = damp(c.v, vt, c.boost > 0 ? 3 : c.v < vt ? 0.9 : 2, dt);
+    }
     sq.z -= c.v * dt;
+    if (!this.bossPhase && sq.z <= this.arenaZ + 45) this.startBoss();
     // steering feel
     const steer = sq.tx - sq.x;
     c.yaw = damp(c.yaw, clamp(-steer * 0.09, -0.35, 0.35), 8, dt);
@@ -198,7 +204,7 @@ export class DriveMode {
     if (c.boostK > 0.1) for (const s of [-1, 1]) g.fxAdd.emit(sq.x + s * 0.55, 0.7 + c.y, sq.z + 3.2, rand(-0.3, 0.3), rand(0, 0.5), rand(4, 8), 0.18, 0.9 * c.boostK, 0.2, [1, 2.2, 4.5, 1], [0.2, 0.4, 1.5, 0], 0, 1);
     Audio.loopParams('engine', { rate: 0.55 + c.v / 26 + c.boostK * 0.2, vol: 0.32 + c.boostK * 0.2 });
     g.ui.vehicle(c.hp / 100, c.boost > 0 ? c.boost / BOOST_T : c.nitro, c.boost > 0);
-    if (sq.z <= this.finishZ && !this.done) {
+    if (sq.z <= this.finishZ && !this.done && (!this.bossPhase || this.bossDead)) {
       this.done = true;
       g.ui.toast('FINISH!', null, '#7dff9a');
       Audio.play('level_win', { vol: 0.4 });
@@ -306,8 +312,8 @@ export class DriveMode {
       for (const e of g.enemies) {
         if (e.dead) continue;
         const ahead = sq.z - e.z;
-        if (ahead < 6 || ahead > 40) continue;
-        const s = ahead + Math.abs(e.x - sq.x) * 1.5 - (e.type === 'brute' ? 25 : e.type === 'exploder' ? 12 : 0);
+        if (ahead < (e.type === 'boss' ? 2 : 6) || ahead > 40) continue;
+        const s = ahead + Math.abs(e.x - sq.x) * 1.5 - (e.type === 'boss' ? 30 : e.type === 'brute' ? 25 : e.type === 'exploder' ? 12 : 0);
         if (s < bs) { bs = s; best = e; }
       }
       this.target = best;
@@ -325,6 +331,7 @@ export class DriveMode {
     let claw = 0;
     for (const e of g.enemies) {
       if (e.dead) continue;
+      if (e.type === 'boss') { if (!low) this.bossContact(e, dt, boosting); continue; }
       const dz = e.z - sq.z;
       if (dz > CAR_BACK + 1 || dz < -CAR_FRONT - 1.2) continue;
       const dx = e.x - sq.x;
@@ -429,6 +436,14 @@ export class DriveMode {
   moveEnemy(e, dt) {
     const g = this.g, sq = g.sq;
     const ahead = sq.z - e.z;
+    if (e.type === 'boss') {
+      const sp = e.speed * (e.stagger > 0 ? 0.2 : 1);
+      e.z += sp * dt;
+      e.x = clamp(e.x + clamp(sq.x - e.x, -1, 1) * 2.2 * dt, -ROAD + 1.5, ROAD - 1.5);
+      e.z = Math.min(e.z, sq.z - CAR_FRONT - e.r * 0.8);
+      e.face = clamp(sq.x - e.x, -1, 1) * 0.3;
+      return;
+    }
     if (e.bumpT > 0) e.bumpT -= dt;
     if (!e.active && ahead < 45) e.active = true;
     if (e.active && !e.contact) {
@@ -442,7 +457,90 @@ export class DriveMode {
     if (ahead < -5) e.dead = true;
   }
 
-  progress() { return clamp(-this.g.sq.z / this.length, 0, 1); }
+  // ---------------------------------------------------------------- boss finale
+  // The road ends in a standoff: the truck holds position while a boss and its
+  // minions come at it. The turret chips away, kills and time fill the nitro,
+  // and a full tank sends the truck charging into the boss for a huge hit.
+  startBoss() {
+    const g = this.g;
+    this.bossPhase = true;
+    this.smashT = 0;
+    const P = Math.max(1, g.power());
+    const hp = Math.max(ENEMY_TYPES.boss.hp * this.S, P * (9 + 8 * this.info.ramp));
+    this.bossE = g.spawnEnemy('boss', 0, this.arenaZ - 40, hp, { active: true, spawn: 0, speedMul: 1.2 });
+    this.minionT = 2.5;
+    Audio.play('boss_roar', { vol: 0.95, rev: 0.5 });
+    Audio.setMusic('boss', this.info.region.music);
+    g.ui.toast('BOSS!', 'Fill your nitro, then RAM it!', '#ff4d5e');
+    g.addTrauma(0.5);
+  }
+
+  bossDrive(dt) {
+    const g = this.g, c = this.car, sq = g.sq;
+    if (c.boost > 0) c.v = damp(c.v, 30, 4, dt);                 // charge!
+    else {
+      c.v = damp(c.v, clamp((sq.z - this.arenaZ) * 1.6, -9, this.base), 3, dt);
+      c.nitro = Math.min(1, c.nitro + dt * 0.08);
+    }
+    const B = this.bossE;
+    if (!B || B.dead) return;
+    g.ui.bossBar(Math.max(0, B.hp / B.maxHp), 'BOSS');
+    this.minionT -= dt;
+    if (this.minionT <= 0) {
+      this.minionT = Math.max(2.2, 3.6 - this.info.ramp * 1.2);
+      const cnt = 3 + Math.floor(this.n / 12);
+      for (let i = 0; i < cnt; i++) {
+        const type = Math.random() < 0.3 ? 'runner' : 'walker';
+        const m = g.spawnEnemy(type, clamp(B.x + rand(-4, 4), -ROAD + 0.6, ROAD - 0.6), B.z - rand(0.5, 3), ENEMY_TYPES[type].hp * this.S, { spawn: 0.3, active: true });
+        m.face = rand(-0.4, 0.4);
+      }
+    }
+  }
+
+  bossContact(e, dt, boosting) {
+    const g = this.g, c = this.car, sq = g.sq;
+    const reach = CAR_FRONT + e.r * 0.8;
+    if (sq.z - e.z > reach + 0.35 || Math.abs(e.x - sq.x) > CAR_HW + e.r * 0.8) return;
+    if (boosting) {
+      g.hitEnemy(e, e.maxHp * 0.25, e.x, [1, 0.8, 0.3], 0, -1, true);
+      c.boost = 0; c.nitro = 0; c.v = -12;
+      e.kz -= 80; e.stagger = 1.5;
+      g.labels.float(e.x, 5, e.z, 'RAM!', { size: 48, fill: '#ffd23f' });
+      Audio.play('car_crash', { vol: 1, rev: 0.4 });
+      g.addTrauma(0.9); g.haptic(80); g.hitstop = 0.1;
+      return;
+    }
+    this.smashT -= dt;
+    if (this.smashT <= 0) {
+      this.smashT = 1.1;
+      e.attack = 1;
+      this.damage(12, 'boss');
+      c.v = -9;
+      Audio.play('boss_stomp', { vol: 0.9 });
+      g.addTrauma(0.6);
+    }
+  }
+
+  onEnemyKilled(e) {
+    if (this.bossPhase && !this.bossDead && this.car.boost <= 0) this.car.nitro = Math.min(1, this.car.nitro + 0.05);
+  }
+
+  onBossKilled(e) {
+    const g = this.g;
+    this.bossDead = true;
+    g.ui.bossBar(null);
+    Save.data.stats.bosses++;
+    g.slowmo = 1.2;
+    Audio.play('boss_die', { vol: 1, rev: 0.6 });
+    Audio.setMusic('drive', this.info.region.music);
+    g.explode(e.x, e.z, 4, 0, { quiet: true });
+    g.rings.spawn(e.x, 0.15, e.z, 1, 14, 0.9, [1, 0.4, 0.3], 4);
+    g.addTrauma(1); g.haptic(80);
+    g.ui.toast('BOSS DOWN!', 'Cross the finish line!', '#ffd23f');
+    for (const en of g.enemies) if (!en.dead && en !== e) g.killEnemy(en, { dx: rand(-0.5, 0.5), dz: -1, power: rand(3, 6), up: rand(3, 7), spin: true, quiet: true });
+  }
+
+  progress() { return clamp(-this.g.sq.z / this.length, 0, 1) * (this.bossPhase && !this.bossDead ? 0.97 : 1); }
   stars() { const h = this.car.hp; return h >= 70 ? 3 : h >= 35 ? 2 : 1; }
   starHint() { return ['Win', 'Truck above 35%', 'Truck above 70%']; }
   resultRows() {

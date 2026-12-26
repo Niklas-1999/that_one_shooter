@@ -620,7 +620,7 @@ function pickupTexture(kind) {
   if (pickupTex[kind]) return pickupTex[kind];
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
   const g = cv.getContext('2d');
-  const col = { repair: '#4dff7a', nitro: '#4dd2ff', gun: '#ffd23f' }[kind];
+  const col = { repair: '#4dff7a', nitro: '#4dd2ff', gun: '#ffd23f' }[kind] || ITEMS[kind]?.color || '#ffffff';
   g.fillStyle = col; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill();
   g.lineWidth = 8; g.strokeStyle = '#fff'; g.stroke();
   drawIcon(g, kind === 'gun' ? 'gun' : kind, 64, 66, 70, '#1b1f3a');
@@ -636,7 +636,8 @@ export class Pickup {
     this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: pickupTexture(this.kind), toneMapped: false, depthWrite: false }));
     this.sprite.scale.set(1.6, 1.6, 1);
     const c = { repair: [0.4, 3, 1], nitro: [0.4, 2.2, 3.5], gun: [3.5, 2.6, 0.5] }[this.kind];
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.07, 8, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), toneMapped: false }));
+    const ringCol = c ? new THREE.Color(...c) : new THREE.Color(ITEMS[this.kind]?.color || '#ffffff').multiplyScalar(2.5);
+    this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.07, 8, 32), new THREE.MeshBasicMaterial({ color: ringCol, toneMapped: false }));
     this.ring.rotation.x = Math.PI / 2;
     this.group = new THREE.Group();
     this.group.add(this.sprite, this.ring);

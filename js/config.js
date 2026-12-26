@@ -32,12 +32,13 @@ export function weaponDps(tier) {
  * take down before it is spent.
  */
 export const ENEMY_TYPES = {
-  walker:   { hp: 2.2, speed: 1.9,  r: 0.42, scale: 1.0,  sx: 1.0,  bite: 1,   wall: 1.0, mass: 1 },
-  runner:   { hp: 1.4, speed: 4.3,  r: 0.36, scale: 0.96, sx: 0.84, bite: 1,   wall: 0.8, mass: 0.8 },
-  armored:  { hp: 7.0, speed: 1.6,  r: 0.45, scale: 1.08, sx: 1.05, bite: 1,   wall: 1.6, mass: 1.3, acc: 1 },
-  exploder: { hp: 4.0, speed: 1.5,  r: 0.52, scale: 1.12, sx: 1.3,  bite: 2,   wall: 14,  mass: 1.5, acc: 2 },
-  brute:    { hp: 26,  speed: 1.35, r: 0.95, scale: 2.1,  sx: 1.12, bite: 4,   wall: 6,   mass: 5 },
-  boss:     { hp: 300, speed: 1.0,  r: 2.0,  scale: 4.4,  sx: 1.1,  bite: 999, wall: 40,  mass: 40 },
+  // speed: units/s. gait: the speed the walk cycle was animated for (legs speed up with it)
+  walker:   { hp: 2.2, speed: 5.7,  gait: 1.9,  r: 0.42, scale: 1.0,  sx: 1.0,  bite: 1,   wall: 1.0, mass: 1 },
+  runner:   { hp: 1.4, speed: 8.6,  gait: 4.3,  r: 0.36, scale: 0.96, sx: 0.84, bite: 1,   wall: 0.8, mass: 0.8 },
+  armored:  { hp: 7.0, speed: 4.8,  gait: 1.6,  r: 0.45, scale: 1.08, sx: 1.05, bite: 1,   wall: 1.6, mass: 1.3, acc: 1 },
+  exploder: { hp: 4.0, speed: 4.5,  gait: 1.5,  r: 0.52, scale: 1.12, sx: 1.3,  bite: 2,   wall: 8,   mass: 1.5, acc: 2 },
+  brute:    { hp: 26,  speed: 3.4,  gait: 1.35, r: 0.95, scale: 2.1,  sx: 1.12, bite: 4,   wall: 6,   mass: 5 },
+  boss:     { hp: 300, speed: 1.6,  gait: 1.0,  r: 2.0,  scale: 4.4,  sx: 1.1,  bite: 999, wall: 40,  mass: 40 },
 };
 
 /** sRGB triplet -> linear (instance colours go straight into the shader). */
@@ -61,11 +62,5 @@ export const ITEMS = {
   barrel:    { caption: '',          color: '#ff6b6b', crate: 'barrel' },
 };
 
-export const COMBO_WORDS = [
-  [10, 'KILLING SPREE!', '#ffe066'],
-  [25, 'RAMPAGE!', '#ffb347'],
-  [50, 'MASSACRE!', '#ff6b6b'],
-  [100, 'UNSTOPPABLE!', '#ff5cf0'],
-  [200, 'GODLIKE!', '#5cf3ff'],
-  [400, 'APOCALYPSE!', '#ffffff'],
-];
+/** Kill-streak milestones that play the combo chime. */
+export const COMBO_STEPS = [10, 25, 50, 100, 200, 400];

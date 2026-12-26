@@ -163,8 +163,6 @@ export class UI {
     f.style.transition = 'width 1.6s linear'; f.style.width = '0%';
   }
 
-  comboEnd(n) { this.toast(n + ' KILLS', 'combo ended', '#ffe066', true); }
-
   setProgress(f) {
     const v = Math.round(f * 200) / 200;
     if (v === this._prog) return;

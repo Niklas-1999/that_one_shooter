@@ -8,11 +8,11 @@ The game builds on the horde shooter that mobile ads made famous: a tiny squad a
 |---|---|---|
 | **One-finger control, auto-fire** | The squad fires on its own. The player only slides left and right. | Drag anywhere (touch or mouse), or A/D and the arrow keys. |
 | **Stand and hold** | The squad barely moves. The tension comes from the horde getting closer and closer. | *Hold the Line*: the squad stands behind a barricade. Zombies chew through the barricade, and then through soldiers. |
-| **Shoot or upgrade** | Upgrades sit in side lanes. Shooting them means you stop shooting the horde for a moment. | Crates and gates slide down two side lanes. Auto-aim only works in the middle lane, so every upgrade costs you time on the horde. |
+| **Shoot or upgrade** | Upgrades sit in side lanes. Shooting them means you stop shooting the horde for a moment. | Crates and gates ride conveyors down two side lanes. Soldiers fire straight ahead, so you have to stand in a lane to break a crate. Its upgrade then drops onto the conveyor, and you have to be in that lane again when it arrives. Every upgrade costs you time away from the horde. |
 | **Number gates** | Gates come in pairs (good and bad). Shooting a gate raises its value, so a bad gate can be turned good. | `+N` / `xN` soldiers, `DMG %` and `RATE %` gates in Gate Run and Hold the Line. |
 | **Weapon crates** | A crate shows its HP. Break it to get a better gun. | 7 weapon tiers, from Pistol up to Rail Cannon. Past the top tier, each crate gives +30% damage instead. |
-| **Hordes and bosses** | Hundreds of bodies on screen. A giant shows up at the end. | Instanced crowds of up to 600 zombies on High quality, five zombie types, and a boss level at the end of every world. |
-| **Satisfying mowing** | Hit flash, knockback, ragdolls, gore, combo counters and loud audio. | Knockback impulses, ragdoll corpses that settle and sink, blood decals, exploders that chain, combo words, hit-stop and trauma shake, layered impact sounds. |
+| **Hordes and bosses** | Hundreds of bodies on screen. A giant shows up at the end. | Instanced crowds of up to 600 zombies on High quality and five zombie types. *Every* level ends in a boss fight, and every world ends with a giant in Boss Siege. |
+| **Satisfying mowing** | Hit flash, knockback, ragdolls, gore, combo counters and loud audio. | Knockback impulses, ragdoll corpses that settle and sink, blood decals, exploders that chain, a combo counter and chime, hit-stop and trauma shake, layered impact sounds. No banners that cover the action. |
 | **Variety between levels** | Ads keep changing the setting and the mode. | 10 themed worlds and 4 modes in a fixed rhythm (see below). |
 
 What we left out on purpose: meta progression. Nothing carries from one level to the next. Every level starts with one soldier and a pistol, so each level is a complete arc from weak to powerful, which is the arc the ads sell.
@@ -29,9 +29,9 @@ Every world has 10 levels in a fixed rhythm: `Hold · Hold · Run · Hold · Dri
 
 | Mode | File | Core loop | Stars |
 |---|---|---|---|
-| Hold the Line | `js/modes/defense.js` | Waves pour down the middle lane. Items arrive in alternating side lanes. You lose when the barricade breaks and the squad is eaten. | Barricade left (80% for 3★, 40% for 2★) |
+| Hold the Line | `js/modes/defense.js` | Waves stream down the middle lane, and a boss closes the final wave. Items ride conveyors in alternating side lanes. You lose when the barricade breaks and the squad is eaten. | Barricade left (80% for 3★, 40% for 2★) |
 | Gate Run | `js/modes/run.js` | Run forward through gates, crates, power fields, waves and brutes, then fight a boss, then shoot through the bonus wall. | Bonus multiplier reached (x3 for 3★, x2 for 2★) |
-| Road Rage | `js/modes/drive.js` | Drive a truck: ram the horde, jump ramps over roadblocks, dodge wrecks, collect nitro, repairs and guns. | Truck HP left (70 for 3★, 35 for 2★) |
+| Road Rage | `js/modes/drive.js` | Drive a truck: ram the horde, jump ramps over roadblocks, dodge wrecks, collect nitro, repairs and guns. Before the finish, a boss standoff: the turret fires, nitro fills, and a full tank rams the boss. | Truck HP left (70 for 3★, 35 for 2★) |
 | Boss Siege | `js/modes/defense.js` | Hold the Line with a boss in the last wave. Killing the boss kills the whole horde. | As for Hold the Line |
 
 `js/game.js` holds everything the modes share: crowds, bullets, collisions, gore, combo, camera and win/fail. Each mode plugs in through a small interface: `setup`, `update`, `moveEnemy`, `camera`, `progress`, `stars`, plus optional hooks such as `aim`, `gunPos`, `onEnemyKilled` and `extraTargets`.
@@ -55,11 +55,13 @@ Each world sets its sky, fog, ground and road, three layers of props, zombie out
 
 ## Balance: the power model
 
-Since every level starts from zero, the difficulty can't be fitted to meta upgrades. Instead, `js/modes/common.js` simulates a *virtual player* (`Expect`). Each time the level offers an upgrade, the virtual player collects a share of it (75%) after a short delay. That gives an expected squad power `E` (soldiers × weapon DPS × damage × rate) at every moment of the level.
+Since every level starts from zero, the difficulty can't be fitted to meta upgrades. Instead, `js/modes/common.js` simulates a *virtual player* (`Expect`). Each time the level offers an upgrade, the virtual player collects a share of it (40%, since crates must be broken and then caught) after a short delay. That gives an expected squad power `E` (soldiers × weapon DPS × damage × rate) at every moment of the level.
 
-- **Hold the Line** sizes the horde flow, crate HP and boss HP from `pEff`, a geometric blend of `E` and the real squad's power `A`:
+- **Hold the Line** sizes the horde flow and boss HP from `pEff`, a geometric blend of `E` and the real squad's power `A`:
   - When the player is ahead (`A ≥ E`), the weight on `A` grows from 0.72 to about 0.86 over the campaign. Strong squads face bigger hordes, but upgrades still pay off.
-  - When the player is behind, the horde meets them halfway (`√(E·A)`). Missed upgrades hurt, but the level never spirals into a hopeless loss.
+  - When the player is behind, the weight on `A` is 0.65, so the horde eases off toward the real squad. Missed upgrades hurt, but the level never spirals into a hopeless loss.
+  - Crate and gate HP use `A` alone, because they have to be breakable in the few seconds the conveyor gives you.
+  - Every level opens with a grace period: horde flow and barricade damage build up from about half strength over 30–60 s, and only walkers and runners come at first.
 - **Gate Run** builds the whole level up front from `E`, and tags every event with the `E` it was sized for. When an event spawns, it is scaled by `(A/E)^0.4`, clamped to 0.5–1.3. A squad that is behind gets thinner waves rather than only softer zombies, because every zombie that reaches the squad costs a soldier.
 - **Road Rage** scales density and damage with the level, and reacts to the player through nitro and pickups.
 - **Squad cap:** the squad is capped at 260 soldiers. Each soldier past the cap becomes +1% damage. The virtual player follows the same rule, and squad crates are sized from the capped squad, so late levels can't run away.

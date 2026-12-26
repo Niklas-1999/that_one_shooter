@@ -11,9 +11,9 @@ export const LEVELS = 100;
 const SCHEDULE = ['defense', 'defense', 'run', 'defense', 'drive', 'defense', 'run', 'defense', 'drive', 'boss'];
 
 export const MODE_INFO = {
-  defense: { name: 'Hold the Line', icon: 'shield', desc: 'Stop the horde before it breaks the barricade. Slide over and shoot the supply crates in the side lanes to grow your squad.' },
+  defense: { name: 'Hold the Line', icon: 'shield', desc: 'Stop the horde before it breaks the barricade, then kill its boss. Shoot crates in the side lanes and stand in the lane to catch what drops.' },
   run:     { name: 'Gate Run',      icon: 'run',    desc: 'Push forward through the horde. Shoot gates to power them up, crack crates for better guns, beat the boss and smash the bonus wall.' },
-  drive:   { name: 'Road Rage',     icon: 'car',    desc: 'Floor it! Plow through the horde, jump the ramps, dodge the wrecks. Kills fill your nitro.' },
+  drive:   { name: 'Road Rage',     icon: 'car',    desc: 'Floor it! Plow through the horde, jump the ramps, dodge the wrecks. A boss guards the finish: fill your nitro and ram it.' },
   boss:    { name: 'Boss Siege',    icon: 'skull',  desc: 'Hold the line against a giant and its horde. When the boss falls, the whole horde falls with it.' },
 };
 

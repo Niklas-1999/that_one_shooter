@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ENEMY_TYPES, WEAPONS } from '../config.js';
-import { mulberry32, clamp, rand, fmt } from '../utils.js';
-import { Gate, Crate, Barricade } from '../objects.js';
+import { mulberry32, clamp, rand, damp, fmt } from '../utils.js';
+import { Gate, Crate, Barricade, Pickup } from '../objects.js';
 import { Audio } from '../audio.js';
 import { Save } from '../save.js';
 import { toughness, knobs, Expect, squadAmount, weighted, zombieMix } from './common.js';
@@ -15,6 +15,8 @@ import { toughness, knobs, Expect, squadAmount, weighted, zombieMix } from './co
 const HALF = 7.6;        // whole play area half width
 const DIV = 4.3;         // lane dividers
 const LANE_X = 5.95;     // lane centre
+const LANE_W = 2.9;      // side-lane (conveyor) width
+const OPENING_MIX = [['walker', 1], ['runner', 0.15]];   // the first 20-35 s of every level
 const ZH = DIV - 0.45;   // horde half width
 const BARR_Z = -2.8;
 const SPAWN_Z = -64;
@@ -82,6 +84,7 @@ export class DefenseMode {
     this.separation = 7;
     this.objects = [];
     this.turrets = [];
+    this.drops = [];
     this.turretOffers = 0;
   }
 
@@ -101,7 +104,7 @@ export class DefenseMode {
     this.laneTex = tex;
     this.laneMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.0, 0.78, 0.32), transparent: true, opacity: 0.2, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 });
     for (const s of [-1, 1]) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 66), this.laneMat);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(LANE_W, 66), this.laneMat);
       m.rotation.x = -Math.PI / 2; m.position.set(s * LANE_X, 0.025, -35); m.renderOrder = 1;
       scene.add(m); this.objects.push(m);
     }
@@ -120,12 +123,13 @@ export class DefenseMode {
     this.wave = 0; this.waveT = 0; this.waveActive = false; this.gapT = 1.2; this.spawningDone = false;
     this.flowAcc = 0; this.itemT = 2.2; this.items = 0; this.lastWeapon = -12; this.nextSide = this.r() < 0.5 ? -1 : 1;
     this.bossE = null; this.bossDead = false; this.winQueued = false; this.t = 0;
+    this.streamX = 0; this.streamTx = 0; this.streamT = 3;
     this.broken = false;
     g.ui.barricade(1);
     g.ui.wave(`WAVE 1/${this.W}`);
     // the horde is already shambling in when the level opens
-    const pre = Math.round(10 + this.n * 0.08);
-    const hp0 = ENEMY_TYPES.walker.hp * this.S;
+    const pre = 5;
+    const hp0 = ENEMY_TYPES.walker.hp * toughness(1);   // one pistol shot each
     for (let k = 0; k < pre; k++) {
       const e = g.spawnEnemy('walker', rand(-ZH, ZH), rand(-62, -38), hp0, { active: true, spawn: 1 });
       e.face = 0;
@@ -144,12 +148,14 @@ export class DefenseMode {
    * player) power and the real squad's. Horde flow, crate HP and boss HP all
    * use it, so a stronger squad faces a bigger horde but upgrades still pay off.
    */
+  actualPower() { return this.g.power() + this.turrets.length * 1.6 * this.g.power() / Math.max(1, this.g.total()); }
+
   pEff() {
     const E = this.exp.power();
-    const A = this.g.power() + this.turrets.length * 1.6 * this.g.power() / Math.max(1, this.g.total());
+    const A = this.actualPower();
     // ahead of the curve: the horde follows the real squad closely (more so late on);
     // behind it: meet halfway, so missed upgrades hurt without a hopeless spiral
-    const w = A >= E ? 0.72 + 0.16 * this.info.ramp : 0.5;
+    const w = A >= E ? 0.72 + 0.16 * this.info.ramp : 0.65;
     return Math.pow(E, 1 - w) * Math.pow(A, w);
   }
 
@@ -162,24 +168,6 @@ export class DefenseMode {
   }
   squadMoving() { return Math.abs(this.g.sq.tx - this.g.sq.x) > 0.2; }
   focus() { return [this.g.sq.x, 0]; }
-
-  /**
-   * Soldiers in the middle auto-aim: shots are spread over the closest
-   * threats inside a forward cone. In the side lanes they fire straight so
-   * crates and gates get hit.
-   */
-  aim(gx, gz) {
-    if (Math.abs(gx) > DIV + 0.2) return 0;
-    const T = this.targets;
-    if (!T || !T.length) return 0;
-    for (let k = 0; k < 3; k++) {
-      const t = T[(this.aimI++) % T.length];
-      if (t.dead) continue;
-      const a = Math.atan2(t.x - gx, -(t.z - gz));
-      if (Math.abs(a) < 0.5) return a;
-    }
-    return 0;
-  }
 
   camera(aspect) {
     const sq = this.g.sq;
@@ -195,7 +183,7 @@ export class DefenseMode {
   update(dt, failing = false) {
     const g = this.g;
     this.t += dt;
-    this.laneTex.offset.y -= dt * 1.4 / 3;
+    this.laneTex.offset.y += dt * this.laneSpeed() / 3;   // chevrons ride with the conveyor
     this.barricade.update(dt, g.time);
     for (const t of this.turrets) t.update(dt);
     if (failing) return;
@@ -203,16 +191,6 @@ export class DefenseMode {
     this.updateWaves(dt);
     this.updateItems(dt);
     this.updateTurrets(dt);
-    // auto-aim targets: the closest zombies (exploders and brutes first when near)
-    if (g.frame % 5 === 0) {
-      const T = [];
-      for (const e of g.enemies) if (!e.dead && e.z > -this.range + 4) T.push(e);
-      const score = (e) => e.z + (e.type === 'exploder' && e.z > -20 ? 8 : 0) + (e.type === 'boss' ? 40 : 0);   // boss always in the spread
-      T.sort((a, b) => score(b) - score(a));
-      T.length = Math.min(T.length, 10);
-      this.targets = T;
-      this.aimI = this.aimI || 0;
-    }
     // barricade bags fly off as it takes damage
     const removed = this.barricade.updateBags();
     for (const b of removed) {
@@ -232,7 +210,14 @@ export class DefenseMode {
     }
   }
 
-  idle(dt) { this.laneTex.offset.y -= dt * 1.4 / 3; this.barricade.update(dt, this.g.time); }
+  idle(dt) { this.laneTex.offset.y += dt * this.laneSpeed() / 3; this.barricade.update(dt, this.g.time); }
+
+  /** Opening grace: the horde builds from about half strength over the first ~30 s
+   *  (up to ~60 s on late levels), so one soldier with a pistol can get going. */
+  warm() { return Math.min(1, 0.45 + this.t / (55 + 60 * this.info.ramp)); }
+
+  /** Conveyor speed of the side lanes (crates, drops and gates ride it). */
+  laneSpeed() { return 8.8 + this.info.ramp * 1.6; }
 
   updateWaves(dt) {
     const g = this.g;
@@ -245,7 +230,7 @@ export class DefenseMode {
     this.waveT += dt;
     const k = this.waveT / this.D;
     const last = this.wave === this.W - 1;
-    if (k >= 1 && !(this.boss && last && this.bossE && !this.bossE.dead)) {
+    if (k >= 1 && !(last && this.bossE && !this.bossE.dead)) {
       this.waveActive = false;
       this.wave++;
       if (this.wave >= this.W) { this.spawningDone = true; return; }
@@ -256,26 +241,31 @@ export class DefenseMode {
     if (this.bossDead) return;
     // HP flow: a share of the squad's DPS, swelling through each wave
     const P = this.pEff();
-    let flow = this.K.pressure * P * (0.62 + 0.7 * Math.min(1, k)) * (last ? 1.15 - 0.15 * this.info.ramp : 1);
-    if (this.bossE && !this.bossE.dead) flow *= 0.4;
+    let flow = this.K.pressure * P * (0.62 + 0.7 * Math.min(1, k)) * (last ? 1.15 - 0.15 * this.info.ramp : 1) * this.warm();
+    if (this.bossE && !this.bossE.dead) flow *= 0.3;
     const avgHp = ENEMY_TYPES.walker.hp * this.S * 1.35;
     const hpMul = Math.max(1, flow / (this.K.countCap * avgHp));
     this.flowAcc += flow * dt;
-    const mix = zombieMix(this.n);
+    const mix = this.t < 20 + 15 * this.info.ramp ? OPENING_MIX : zombieMix(this.n);
     let guard = 0;
+    // the horde comes in a stream that drifts across the lane: track it to mow it down
+    this.streamT -= dt;
+    if (this.streamT <= 0) { this.streamT = rand(2.5, 5); this.streamTx = rand(-ZH + 1, ZH - 1); }
+    this.streamX = damp(this.streamX, this.streamTx, 0.6, dt);
     while (this.flowAcc > 0 && guard++ < 30) {
       const type = weighted(this.r, mix);
       const hp = ENEMY_TYPES[type].hp * this.S * hpMul;
       this.flowAcc -= hp;
-      const e = g.spawnEnemy(type, rand(-ZH, ZH), SPAWN_Z - rand(0, 5), hp, { active: true, spawn: 1, speedMul: 1 + 0.12 * this.info.ramp });
+      const x = Math.random() < 0.75 ? clamp(this.streamX + (Math.random() + Math.random() - 1) * 1.6, -ZH, ZH) : rand(-ZH, ZH);
+      const e = g.spawnEnemy(type, x, SPAWN_Z - rand(0, 5), hp, { active: true, spawn: 1, speedMul: 1 + 0.12 * this.info.ramp });
       e.face = 0;
     }
     // brutes in the middle of later waves
     if (this.n >= 4 && this.wave >= 1 && !this.bruteDone && k > 0.45) {
       this.bruteDone = true;
-      const nb = 1 + Math.floor(this.n / 22) + (last ? 1 : 0);
+      const nb = 1 + Math.floor(this.n / 40) + (last ? 1 : 0);
       for (let i = 0; i < nb; i++) {
-        const hp = Math.max(ENEMY_TYPES.brute.hp * this.S, P * this.K.pressure * (2.5 + 2 * this.info.ramp));
+        const hp = Math.max(ENEMY_TYPES.brute.hp * this.S, P * this.K.pressure * (2.5 + 2 * this.info.ramp) / (0.6 + 0.4 * nb));
         this.flowAcc -= hp * 0.5;
         g.spawnEnemy('brute', rand(-ZH + 1, ZH - 1), SPAWN_Z - i * 3, hp, { active: true, spawn: 1 });
       }
@@ -299,14 +289,16 @@ export class DefenseMode {
     this.barrelT = rand(3, 6);
     const last = this.wave === this.W - 1;
     if (this.wave > 0) {
-      g.ui.toast(last ? (this.boss ? 'BOSS INCOMING!' : 'FINAL WAVE!') : `WAVE ${this.wave + 1}`, last ? null : `${this.W - this.wave} to go`, last ? '#ff4d5e' : '#ffd23f');
+      g.ui.toast(last ? 'BOSS INCOMING!' : `WAVE ${this.wave + 1}`, last ? null : `${this.W - this.wave} to go`, last ? '#ff4d5e' : '#ffd23f');
       Audio.play('wave', { vol: 0.8, rev: 0.4 });
       g.addTrauma(0.15);
     }
-    if (this.boss && last) {
+    if (last) {
+      // every level ends on a boss: a giant in Boss Siege, a smaller brute-lord otherwise
       const P = this.pEff();
-      const hp = Math.max(ENEMY_TYPES.boss.hp * this.S, P * (12 + 10 * this.info.ramp));
-      this.bossE = g.spawnEnemy('boss', 0, SPAWN_Z + 6, hp, { active: true, spawn: 1, speedMul: 1.25 });
+      const big = this.boss;
+      const hp = Math.max(ENEMY_TYPES.boss.hp * this.S * (big ? 1 : 0.6), P * (big ? 12 + 10 * this.info.ramp : 6 + 3 * this.info.ramp));
+      this.bossE = g.spawnEnemy('boss', 0, SPAWN_Z + 6, hp, { active: true, spawn: 1, speedMul: 1.25, scaleMul: big ? 1 : 0.72 });
       Audio.play('boss_roar', { vol: 0.95, rev: 0.5 });
       Audio.setMusic('boss', this.info.region.music);
       g.addTrauma(0.5);
@@ -316,14 +308,12 @@ export class DefenseMode {
   // ---------------------------------------------------------------- side-lane supplies
   updateItems(dt) {
     const g = this.g;
-    const lastWave = this.wave >= this.W - 1;
-    const endSoon = this.spawningDone || (lastWave && this.waveActive && this.waveT > this.D - 8 && !this.boss);
     this.itemT -= dt;
-    if (this.itemT <= 0 && !endSoon) {
+    if (this.itemT <= 0 && !this.spawningDone) {
       this.itemT = this.K.interval * rand(0.85, 1.15);
       this.spawnItem();
     }
-    const speed = 4.4 + this.info.ramp * 0.8;
+    const speed = this.laneSpeed();
     const lossZ = BARR_Z - 0.8;
     for (const c of g.crates) {
       if (!c.alive) continue;
@@ -342,10 +332,33 @@ export class DefenseMode {
         Audio.play('ui_whoosh', { vol: 0.35, pan: c.x / 8 });
       }
     }
+    // upgrades dropped from broken crates ride the conveyor: stand in the lane to catch them
+    for (const d of this.drops) {
+      if (!d.alive) continue;
+      d.z += speed * dt;
+      d.group.position.z = d.z;
+      d.update(dt, g.time);
+      if (d.z > lossZ - 0.4) {
+        if (this.inLane(d.x)) {
+          g.applyItem(d.kind, { amount: d.amount, value: d.value });
+          g.rings.spawn(d.x, 0.1, d.z, 0.5, 3.5, 0.45, [0.5, 1, 0.6], 3);
+          Audio.play('pickup', { vol: 0.8, pan: d.x / 8 });
+        } else {
+          g.labels.float(d.x, 2, d.z, 'MISSED', { size: 26, fill: '#c0c4d0' });
+          Audio.play('ui_whoosh', { vol: 0.35, pan: d.x / 8 });
+        }
+        d.dispose();
+      }
+    }
+    this.drops = this.drops.filter((d) => d.alive);
     for (const gt of g.gates) {
       if (!gt.alive || gt.passed) continue;
       gt.setZ(gt.z + speed * dt);
-      if (gt.z > lossZ - 0.4) this.applyGate(gt);
+      if (gt.z > lossZ - 0.4) {
+        // only counts if the squad is actually standing in that lane
+        if (this.inLane(gt.x)) this.applyGate(gt);
+        else this.missGate(gt);
+      }
     }
   }
 
@@ -354,13 +367,15 @@ export class DefenseMode {
     const side = this.nextSide;
     this.nextSide = r() < 0.72 ? -side : side;
     const x = side * LANE_X;
-    const P = this.pEff();
+    // crates and gates are sized from the squad you actually have: they must be
+    // breakable in the few seconds the conveyor gives you
+    const P = this.actualPower();
     const B = this.barricade;
     this.items++;
     const tSinceWeapon = this.t - this.lastWeapon;
     let kind;
     if (this.items === 1) kind = 'squad';
-    else if (this.items === 3) kind = 'weapon';
+    else if (this.items === 3 || tSinceWeapon > 24) kind = 'weapon';   // never starve the squad of guns
     else kind = weighted(r, [
       ['squad', 3], ['squadGate', n >= 2 ? 1.5 : 0],
       ['weapon', tSinceWeapon > 14 ? Math.min(2.5, (tSinceWeapon - 14) / 10) : 0],
@@ -375,14 +390,14 @@ export class DefenseMode {
       if (kind === 'squadGate') {
         const neg = n >= 12 && E.soldiers >= 6 && r() < 0.35 + 0.25 * this.info.ramp;
         const v = neg ? -r.int(1, 2 + Math.floor(E.soldiers * 0.12)) : r.int(1, 2);
-        const gt = new Gate(g.scene, { kind: 'add', value: v, x, z: ITEM_Z, w: 2.9, cost: P * 0.2, max: Math.max(v, 0) + 4 + Math.floor(E.soldiers * 0.3) });
+        const gt = new Gate(g.scene, { kind: 'add', value: v, x, z: ITEM_Z, w: LANE_W, cost: P * 0.2, max: Math.max(v, 0) + 4 + Math.floor(E.soldiers * 0.3) });
         g.gates.push(gt);
         E.add('squad', Math.max(v, 0) + 2.5 + E.soldiers * 0.12, delay);
       } else {
         const k = r() < 0.5 ? 'dmg' : 'rate';
         const neg = n >= 15 && r() < 0.4;
         const v = neg ? -10 : 5;
-        g.gates.push(new Gate(g.scene, { kind: k, value: v, x, z: ITEM_Z, w: 2.9, cost: P * 0.28, max: v + 35 }));
+        g.gates.push(new Gate(g.scene, { kind: k, value: v, x, z: ITEM_Z, w: LANE_W, cost: P * 0.28, max: v + 35 }));
         E.add(k, 15, delay);
       }
       return;
@@ -402,6 +417,32 @@ export class DefenseMode {
       this.hinted = true;
       g.pending.push({ t: 1.5, fn: () => { g.ui.hint('Slide into the side lanes and shoot the crates to upgrade!', 5); } });
     }
+  }
+
+  /** Is the squad standing in the side lane at x? */
+  inLane(x) { return Math.abs(this.g.sq.x - x) < LANE_W / 2 + 0.6; }
+
+  /** A broken crate drops its upgrade onto the conveyor instead of granting it. */
+  dropItem(c) {
+    const d = new Pickup(this.g.scene, { kind: c.kind, x: c.x, z: c.z });
+    d.amount = c.amount; d.value = c.value;
+    d.caption = this.g.crateCaption(c);
+    this.drops.push(d);
+  }
+
+  drawLabels(L) {
+    for (const d of this.drops) {
+      if (!d.alive) continue;
+      const p = L.project(d.x, 2.7, d.z);
+      if (p.vis) L.text(p.x, p.y, d.caption.text, 15, d.caption.color, '#101830');
+    }
+  }
+
+  missGate(gt) {
+    const g = this.g;
+    gt.passed = true; gt.alive = false;
+    g.labels.float(gt.x, 2, gt.z, 'MISSED', { size: 26, fill: '#c0c4d0' });
+    Audio.play('ui_whoosh', { vol: 0.35, pan: gt.x / 8 });
   }
 
   applyGate(gt) {
@@ -505,11 +546,11 @@ export class DefenseMode {
           e.biteT = 0.55 + Math.random() * 0.2;
           e.attack = 1;
           if (e.type === 'exploder') {
-            B.damage(e.T.wall * this.K.wallK);
+            B.damage(e.T.wall * this.K.wallK * this.warm());
             g.killEnemy(e, { bySquad: true, dx: 0, dz: -1, power: 1, up: 2 });
             return;
           }
-          B.damage(e.T.wall * this.K.wallK * 0.6);
+          B.damage(e.T.wall * this.K.wallK * 0.6 * this.warm());
           if (Math.random() < 0.15) Audio.play('barricade_hit', { vol: 0.3, pan: e.x / 8 });
           if (e.type === 'boss') { g.addTrauma(0.25); Audio.play('boss_stomp', { vol: 0.8 }); }
           if (!B.alive) this.onBreak();
@@ -588,6 +629,7 @@ export class DefenseMode {
 
   // ---------------------------------------------------------------- results
   progress() {
+    if (this.spawningDone) return 1;
     const k = this.waveActive ? Math.min(1, this.waveT / this.D) : 0;
     return clamp((this.wave + k) / this.W, 0, 1);
   }
@@ -612,6 +654,8 @@ export class DefenseMode {
     this.laneMat?.dispose(); this.laneTex?.dispose(); this.divMat?.dispose(); this.segGeo?.dispose();
     for (const t of this.turrets) t.dispose();
     this.turrets = [];
+    for (const d of this.drops) if (d.alive) d.dispose();
+    this.drops = [];
     g.ui.bossBar(null);
   }
 }
