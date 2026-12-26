@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#16204a">
+<meta name="description" content="That One Shooter — shoot the gates, grow your squad, upgrade your guns and crush the horde. A 3D browser arcade shooter.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>That One Shooter</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="assets/fonts/LilitaOne.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+  <canvas id="overlay"></canvas>
+  <div id="vignette"></div>
+
+  <!-- ===================== HUD ===================== -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <button id="btn-pause" class="icon-btn" aria-label="Pause" data-icon="pause"></button>
+      <div class="level-wrap">
+        <div id="hud-level">LEVEL 1</div>
+        <div class="progress"><div id="progress-fill"></div><div class="boss-ico" data-icon="skull"></div></div>
+      </div>
+      <div class="coins" id="hud-coins"><span class="coin-ico" data-icon="coin"></span><span id="coin-num">0</span></div>
+    </div>
+    <div id="boss-bar" class="hidden"><div class="bb-label"><span data-icon="skull"></span>BOSS</div><div class="bb-track"><div id="boss-fill"></div></div></div>
+    <div id="bonus-badge" class="hidden">x1.0</div>
+    <div class="hud-bottom">
+      <div id="weapon-chip"><span class="gun-ico" data-icon="gun"></span><div><div id="weapon-name">Pistol</div><div id="weapon-tier" class="tier-dots"></div></div></div>
+      <div id="stats">
+        <div class="stat"><b>DMG</b><span id="st-dmg">x1</span></div>
+        <div class="stat"><b>RATE</b><span id="st-rate">x1</span></div>
+      </div>
+    </div>
+    <div id="hint" class="hidden"><div class="hand" data-icon="hand"></div><div class="hint-text">DRAG TO MOVE</div></div>
+  </div>
+  <div id="toasts"></div>
+
+  <!-- ===================== MENU ===================== -->
+  <div id="menu" class="screen hidden">
+    <div class="menu-top">
+      <div class="coins big"><span class="coin-ico" data-icon="coin"></span><span id="menu-coins-num">0</span></div>
+      <button id="btn-settings" class="icon-btn" aria-label="Settings" data-icon="gear"></button>
+    </div>
+    <div class="logo"><span class="l1">THAT ONE</span><span class="l2">SHOOTER</span></div>
+    <div class="level-badge"><div id="menu-level">LEVEL 1</div><div class="lb-sub"><span id="menu-biome">Azure Coast</span> · <span id="menu-best">BEST 1</span></div></div>
+    <div class="menu-bottom">
+      <button id="btn-play" class="big-btn play">PLAY</button>
+      <div id="upgrades" class="upgrades"></div>
+    </div>
+  </div>
+
+  <!-- ===================== WIN ===================== -->
+  <div id="win" class="screen modal hidden">
+    <div class="panel win-panel">
+      <div class="ribbon">LEVEL COMPLETE!</div>
+      <div id="win-level" class="sub">LEVEL 1</div>
+      <div class="rows">
+        <div class="row"><span>Level reward</span><b id="win-base">0</b></div>
+        <div class="row hl"><span>Bonus wall</span><b id="win-mult">x1</b></div>
+        <div class="row"><span>Enemy loot</span><b id="win-kills">0</b></div>
+        <div class="row"><span>Income bonus</span><b id="win-income">x1</b></div>
+      </div>
+      <div class="total"><span class="coin-ico" data-icon="coin"></span><span id="win-total">0</span></div>
+      <button id="btn-next" class="big-btn">CONTINUE</button>
+    </div>
+  </div>
+
+  <!-- ===================== FAIL ===================== -->
+  <div id="fail" class="screen modal hidden">
+    <div class="panel fail-panel">
+      <div class="ribbon red">SQUAD DOWN</div>
+      <div id="fail-level" class="sub">LEVEL 1</div>
+      <div class="fail-prog"><div class="fp-track"><div id="fail-progress"></div></div><span id="fail-progress-text">0%</span></div>
+      <div class="kept">Loot kept: <span class="coin-ico" data-icon="coin"></span><b id="fail-coins">0</b></div>
+      <div class="tip">Tip: shoot red gates to turn them blue, and break gold crates for better guns!</div>
+      <button id="btn-retry" class="big-btn">RETRY</button>
+      <button id="btn-fail-menu" class="big-btn secondary">UPGRADES</button>
+    </div>
+  </div>
+
+  <!-- ===================== PAUSE ===================== -->
+  <div id="pause" class="screen modal hidden">
+    <div class="panel">
+      <div class="ribbon">PAUSED</div>
+      <button id="btn-resume" class="big-btn">RESUME</button>
+      <button id="btn-pause-settings" class="big-btn secondary">SETTINGS</button>
+      <button id="btn-quit" class="big-btn danger">QUIT LEVEL</button>
+    </div>
+  </div>
+
+  <!-- ===================== SETTINGS ===================== -->
+  <div id="settings" class="screen modal hidden">
+    <div class="panel settings-panel">
+      <div class="ribbon">SETTINGS</div>
+      <div class="scroll">
+        <label class="set-row"><span>Sound effects</span><input id="set-sfx" type="range" min="0" max="100"></label>
+        <label class="set-row"><span>Music</span><input id="set-music" type="range" min="0" max="100"></label>
+        <div class="set-row col"><span>Graphics <small id="quality-now"></small></span>
+          <div id="set-quality" class="seg"><button data-q="auto">AUTO</button><button data-q="low">LOW</button><button data-q="medium">MED</button><button data-q="high">HIGH</button></div>
+        </div>
+        <div class="set-row"><span>Screen shake</span><button id="set-shake" class="toggle"><i></i></button></div>
+        <div class="set-row"><span>Vibration</span><button id="set-haptics" class="toggle"><i></i></button></div>
+        <div class="section-title">Stats</div>
+        <div id="stats-box" class="stats-box"></div>
+        <div class="section-title">Save data</div>
+        <div id="save-status" class="save-status"></div>
+        <textarea id="save-code" rows="2" placeholder="Paste a save code here to import" spellcheck="false"></textarea>
+        <div class="btn-row">
+          <button id="btn-export" class="small-btn">EXPORT</button>
+          <button id="btn-import" class="small-btn">IMPORT</button>
+          <button id="btn-reset" class="small-btn danger">RESET</button>
+        </div>
+      </div>
+      <button id="btn-settings-close" class="big-btn">DONE</button>
+    </div>
+  </div>
+
+  <div id="confirm" class="screen modal hidden">
+    <div class="panel">
+      <div id="confirm-title" class="ribbon red">Sure?</div>
+      <p id="confirm-text"></p>
+      <button id="btn-confirm-yes" class="big-btn danger">YES</button>
+      <button id="btn-confirm-no" class="big-btn secondary">CANCEL</button>
+    </div>
+  </div>
+
+  <!-- ===================== LOADING ===================== -->
+  <div id="loading" class="screen">
+    <div class="logo"><span class="l1">THAT ONE</span><span class="l2">SHOOTER</span></div>
+    <div class="spinner"></div>
+    <div class="tap">TAP TO START</div>
+    <div id="load-error" class="load-error"></div>
+  </div>
+</div>
+<noscript><p style="color:#fff;text-align:center;padding:2em">This game needs JavaScript enabled.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
