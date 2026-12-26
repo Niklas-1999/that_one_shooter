@@ -389,6 +389,159 @@ const RECIPES = {
     [48, 51, 55].forEach((m) => tone(c, o, { t: 0.66, type: 'sawtooth', f: midi(m), lp: 900, lp2: 200, lpSweep: 1.4, a: 0.05, hold: 0.3, d: 1.2, gain: 0.1 }));
     tone(c, o, { t: 0.66, f: midi(36), d: 1.2, gain: 0.45 });
   } },
+
+  // ---------- v2: horde, gore, vehicle, defense ----------
+  zombie_groan: { norm: 0.8, dur: 1.6, vars: 7, fn: (c, o, r) => {
+    const f0 = 85 + r() * 60, len = 0.7 + r() * 0.6;
+    const pre = c.createGain(); pre.gain.value = 1;
+    const fA = c.createBiquadFilter(); fA.type = 'bandpass'; fA.Q.value = 5; fA.frequency.setValueAtTime(420 + r() * 200, 0); fA.frequency.linearRampToValueAtTime(650 + r() * 250, len * 0.5); fA.frequency.linearRampToValueAtTime(380, len);
+    const fB = c.createBiquadFilter(); fB.type = 'bandpass'; fB.Q.value = 7; fB.frequency.setValueAtTime(950 + r() * 300, 0); fB.frequency.linearRampToValueAtTime(1300 + r() * 300, len * 0.6);
+    const g = c.createGain(); g.gain.value = 1.3;
+    pre.connect(fA); pre.connect(fB); fA.connect(g); fB.connect(g); g.connect(o);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; pre.connect(lp); lp.connect(g);
+    // rough, unstable voice: two detuned saws with a jittery vibrato
+    for (const k of [1, 1.013]) {
+      const osc = c.createOscillator(); osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f0 * k, 0);
+      osc.frequency.linearRampToValueAtTime(f0 * k * (1.1 + r() * 0.2), len * 0.35);
+      osc.frequency.exponentialRampToValueAtTime(f0 * k * 0.7, len);
+      const vib = c.createOscillator(); vib.frequency.value = 7 + r() * 9; const vg = c.createGain(); vg.gain.value = f0 * 0.06; vib.connect(vg); vg.connect(osc.frequency);
+      const ws = c.createWaveShaper(); ws.curve = curve(3);
+      const og = c.createGain(); env(og.gain, 0, 0.12, 0.45, len * 0.9, len * 0.25);
+      osc.connect(ws); ws.connect(og); og.connect(pre);
+      osc.start(0); vib.start(0); osc.stop(len * 1.8); vib.stop(len * 1.8);
+    }
+    nz(c, o, { type: 'bandpass', f: 1400, q: 1.2, a: 0.1, hold: len * 0.3, d: len * 0.6, gain: 0.12, color: 'pink' });
+  } },
+  splat: { norm: 0.85, dur: 0.5, vars: 6, fn: (c, o, r) => {
+    nz(c, o, { type: 'lowpass', f: 1800 + r() * 900, f2: 300, sweep: 0.12, q: 1.4, a: 0.001, d: 0.12, gain: 0.9, color: 'pink', drive: 1.5 });
+    tone(c, o, { f: 130 + r() * 40, f2: 50, sweep: 0.08, d: 0.1, gain: 0.8 });
+    for (let i = 0; i < 4; i++) nz(c, o, { t: 0.015 + r() * 0.12, type: 'bandpass', f: 700 + r() * 1500, q: 6, d: 0.02 + r() * 0.03, gain: 0.25 });
+    for (let i = 0; i < 3; i++) tone(c, o, { t: 0.04 + r() * 0.15, f: 500 + r() * 400, f2: 900 + r() * 600, sweep: 0.03, d: 0.03, gain: 0.08 });
+  } },
+  splat_big: { norm: 0.9, dur: 1.2, vars: 2, fn: (c, o, r) => {
+    tone(c, o, { f: 90, f2: 30, sweep: 0.25, d: 0.35, gain: 1.1, drive: 1.5 });
+    nz(c, o, { type: 'lowpass', f: 2500, f2: 250, sweep: 0.4, q: 1.2, a: 0.002, d: 0.45, gain: 1, color: 'pink', drive: 2 });
+    for (let i = 0; i < 12; i++) nz(c, o, { t: 0.05 + r() * 0.6, type: 'bandpass', f: 500 + r() * 1800, q: 5, d: 0.03 + r() * 0.04, gain: 0.18 });
+  } },
+  crunch: { norm: 0.8, dur: 0.45, vars: 4, fn: (c, o, r) => {
+    for (let i = 0; i < 6; i++) nz(c, o, { t: i * 0.012 + r() * 0.01, type: 'bandpass', f: 1800 + r() * 2500, q: 4, d: 0.012, gain: 0.5 });
+    tone(c, o, { f: 160, f2: 70, sweep: 0.06, d: 0.08, gain: 0.7 });
+    nz(c, o, { t: 0.02, type: 'lowpass', f: 1200, f2: 300, q: 1, d: 0.15, gain: 0.45, color: 'pink' });
+  } },
+  car_hit: { norm: 0.85, dur: 0.6, vars: 5, fn: (c, o, r) => {
+    tone(c, o, { f: 95 + r() * 30, f2: 42, sweep: 0.1, d: 0.16, gain: 1.0, drive: 1.6 });
+    nz(c, o, { type: 'bandpass', f: 600 + r() * 300, q: 0.9, d: 0.07, gain: 0.7, drive: 2 });
+    nz(c, o, { t: 0.01, type: 'lowpass', f: 2200, f2: 400, sweep: 0.1, q: 1.2, d: 0.14, gain: 0.55, color: 'pink' });
+    nz(c, o, { t: 0.003, type: 'bandpass', f: 2600 + r() * 1500, q: 8, d: 0.06, gain: 0.12 });
+  } },
+  car_crash: { norm: 0.95, dur: 2.0, vars: 2, fn: (c, o, r) => {
+    tone(c, o, { f: 70, f2: 28, sweep: 0.3, d: 0.45, gain: 1.2, drive: 2 });
+    nz(c, o, { type: 'lowpass', f: 3500, f2: 400, sweep: 0.5, q: 0.8, d: 0.6, gain: 0.9, drive: 2.5 });
+    for (let i = 0; i < 9; i++) { const f = 400 + r() * 3000; nz(c, o, { t: r() * 0.15, type: 'bandpass', f, q: 18, d: 0.3 + r() * 0.6, gain: 0.22, pan: r() - 0.5 }); }
+    for (let i = 0; i < 18; i++) nz(c, o, { t: 0.05 + r() * 0.7, type: 'highpass', f: 5000 + r() * 4000, q: 2, d: 0.01 + r() * 0.02, gain: 0.15, pan: r() * 1.4 - 0.7 });
+  } },
+  jump: { norm: 0.8, dur: 1.0, vars: 1, fn: (c, o) => {
+    tone(c, o, { type: 'sawtooth', f: 80, f2: 190, sweep: 0.45, lp: 600, lp2: 1800, lpSweep: 0.4, a: 0.02, d: 0.45, gain: 0.45, drive: 2 });
+    nz(c, o, { type: 'bandpass', f: 400, f2: 2200, sweep: 0.5, q: 1, a: 0.08, d: 0.4, gain: 0.35 });
+  } },
+  land: { norm: 0.95, dur: 1.4, vars: 2, fn: (c, o, r) => {
+    tone(c, o, { f: 75, f2: 26, sweep: 0.3, d: 0.5, gain: 1.3, drive: 1.6 });
+    nz(c, o, { type: 'lowpass', f: 1600, f2: 200, sweep: 0.4, q: 0.8, d: 0.5, gain: 0.9, color: 'brown', drive: 1.8 });
+    for (let i = 0; i < 8; i++) nz(c, o, { t: 0.04 + r() * 0.4, type: 'bandpass', f: 900 + r() * 2500, q: 5, d: 0.03, gain: 0.15 });
+    for (let i = 0; i < 3; i++) { const f = 700 + r() * 1800; nz(c, o, { t: 0.01, type: 'bandpass', f, q: 20, d: 0.3, gain: 0.12 }); }
+  } },
+  nitro: { norm: 0.9, dur: 2.0, vars: 1, fn: (c, o) => {
+    nz(c, o, { type: 'bandpass', f: 300, f2: 3800, sweep: 0.35, q: 0.9, a: 0.05, hold: 0.3, d: 1.0, gain: 0.7 });
+    tone(c, o, { type: 'sawtooth', f: 55, f2: 140, sweep: 0.5, lp: 400, lp2: 2500, lpSweep: 0.5, a: 0.05, hold: 0.4, d: 0.9, gain: 0.5, drive: 3 });
+    tone(c, o, { type: 'sawtooth', f: 56, f2: 142, sweep: 0.5, lp: 400, lp2: 2500, lpSweep: 0.5, a: 0.05, hold: 0.4, d: 0.9, gain: 0.4, drive: 3 });
+    nz(c, o, { type: 'highpass', f: 6000, a: 0.02, hold: 0.5, d: 0.8, gain: 0.15 });
+  } },
+  barricade_hit: { norm: 0.7, dur: 0.4, vars: 4, fn: (c, o, r) => {
+    nz(c, o, { type: 'lowpass', f: 700 + r() * 400, q: 1.2, d: 0.09, gain: 0.9, color: 'brown', drive: 1.4 });
+    tone(c, o, { f: 170 + r() * 50, f2: 90, sweep: 0.05, d: 0.06, gain: 0.5 });
+    nz(c, o, { t: 0.005, type: 'bandpass', f: 1500 + r() * 800, q: 3, d: 0.03, gain: 0.2 });
+  } },
+  barricade_break: { norm: 0.95, dur: 1.8, vars: 1, fn: (c, o, r) => {
+    tone(c, o, { f: 80, f2: 30, sweep: 0.3, d: 0.5, gain: 1.1, drive: 1.6 });
+    for (let i = 0; i < 10; i++) {
+      const t = r() * 0.6;
+      nz(c, o, { t, type: 'lowpass', f: 600 + r() * 600, q: 1.2, d: 0.08, gain: 0.5, color: 'brown' });
+      nz(c, o, { t, type: 'bandpass', f: 900 + r() * 1400, q: 6, d: 0.05 + r() * 0.06, gain: 0.25, pan: r() - 0.5 });
+    }
+    nz(c, o, { type: 'lowpass', f: 1800, f2: 200, sweep: 1, q: 0.6, a: 0.02, d: 1.0, gain: 0.4, color: 'pink' });
+  } },
+  upgrade: { dur: 1.0, vars: 1, fn: (c, o) => {
+    [72, 76, 79, 84].forEach((m, i) => { bell(c, o, i * 0.045, midi(m), 0.16, 0.45, (i - 1.5) * 0.3); tone(c, o, { t: i * 0.045, type: 'square', f: midi(m), lp: 3000, d: 0.08, gain: 0.06 }); });
+    nz(c, o, { type: 'bandpass', f: 800, f2: 6000, sweep: 0.2, q: 1, a: 0.05, d: 0.15, gain: 0.2 });
+  } },
+  repair: { dur: 1.1, vars: 1, fn: (c, o) => {
+    for (let i = 0; i < 5; i++) { nz(c, o, { t: i * 0.07, type: 'bandpass', f: 2600, q: 5, d: 0.02, gain: 0.5 }); tone(c, o, { t: i * 0.07, f: 600 + i * 90, d: 0.03, gain: 0.2 }); }
+    [79, 83, 86, 91].forEach((m, i) => bell(c, o, 0.38 + i * 0.06, midi(m), 0.14, 0.5, (i - 1.5) * 0.3));
+  } },
+  turret_deploy: { dur: 1.3, vars: 1, fn: (c, o) => {
+    tone(c, o, { f: 140, f2: 60, sweep: 0.1, d: 0.15, gain: 0.8 });
+    nz(c, o, { type: 'bandpass', f: 1800, q: 4, d: 0.04, gain: 0.6 });
+    tone(c, o, { t: 0.15, type: 'sawtooth', f: 300, f2: 900, sweep: 0.4, lp: 2000, a: 0.02, d: 0.35, gain: 0.12 });
+    nz(c, o, { t: 0.6, type: 'bandpass', f: 2400, q: 5, d: 0.025, gain: 0.7 });
+    tone(c, o, { t: 0.6, f: 200, d: 0.05, gain: 0.5 });
+    nz(c, o, { t: 0.72, type: 'bandpass', f: 1700, q: 5, d: 0.03, gain: 0.7 });
+  } },
+  airstrike: { norm: 0.9, dur: 3.0, vars: 1, fn: (c, o) => {
+    nz(c, o, { type: 'bandpass', f: 3200, f2: 300, sweep: 2.2, q: 1.4, a: 0.7, d: 1.2, hold: 0.2, gain: 0.9 });
+    nz(c, o, { type: 'lowpass', f: 900, f2: 150, sweep: 2.2, q: 0.7, a: 0.7, d: 1.2, hold: 0.2, gain: 0.7, color: 'brown' });
+    tone(c, o, { type: 'sawtooth', f: 900, f2: 300, sweep: 2, lp: 2500, a: 0.7, d: 1, hold: 0.1, gain: 0.06 });
+  } },
+  combo: { dur: 1.4, vars: 1, fn: (c, o) => {
+    tone(c, o, { f: 110, f2: 40, sweep: 0.2, d: 0.3, gain: 0.9, drive: 1.5 });
+    nz(c, o, { type: 'lowpass', f: 3000, f2: 400, sweep: 0.3, d: 0.3, gain: 0.4, color: 'pink' });
+    [64, 67, 71, 76].forEach((m, i) => { tone(c, o, { type: 'sawtooth', f: midi(m), lp: 3500, lp2: 900, lpSweep: 0.6, a: 0.01, d: 0.6, gain: 0.08, detune: i % 2 ? 7 : -7, pan: (i - 1.5) * 0.4 }); bell(c, o, 0.02, midi(m + 12), 0.08, 0.6); });
+  } },
+  star: { dur: 1.2, vars: 1, fn: (c, o) => {
+    [84, 88, 91, 96].forEach((m, i) => bell(c, o, i * 0.04, midi(m), 0.18, 0.7, (i - 1.5) * 0.35));
+    tone(c, o, { f: midi(60), d: 0.4, gain: 0.3 });
+    nz(c, o, { type: 'highpass', f: 7000, a: 0.01, d: 0.5, gain: 0.12 });
+  } },
+  unlock: { dur: 1.6, vars: 1, fn: (c, o) => {
+    nz(c, o, { type: 'bandpass', f: 2500, q: 4, d: 0.03, gain: 0.6 });
+    tone(c, o, { f: 300, f2: 120, sweep: 0.05, d: 0.06, gain: 0.5 });
+    [72, 79, 84, 88, 91].forEach((m, i) => bell(c, o, 0.12 + i * 0.07, midi(m), 0.16, 0.8, (i - 2) * 0.3));
+  } },
+  wave: { norm: 0.9, dur: 2.4, vars: 1, fn: (c, o) => {
+    // a distant war horn + drum hit
+    for (const [m, d] of [[45, 0], [52, 4], [57, -4]]) {
+      tone(c, o, { type: 'sawtooth', f: midi(m), detune: d, lp: 500, lp2: 1600, lpSweep: 0.5, a: 0.25, hold: 0.6, d: 0.8, gain: 0.18, drive: 1.5 });
+    }
+    tone(c, o, { f: 70, f2: 35, sweep: 0.3, d: 0.5, gain: 0.9 });
+    nz(c, o, { type: 'lowpass', f: 900, q: 0.8, d: 0.3, gain: 0.4, color: 'brown' });
+  } },
+  pickup: { dur: 0.7, vars: 1, fn: (c, o) => {
+    tone(c, o, { type: 'square', f: 660, f2: 1320, sweep: 0.08, lp: 4000, d: 0.12, gain: 0.15 });
+    [79, 86, 91].forEach((m, i) => bell(c, o, 0.06 + i * 0.05, midi(m), 0.16, 0.4));
+  } },
+  brute_roar: { dur: 1.6, vars: 2, fn: (c, o, r) => {
+    const pre = c.createGain(); pre.gain.value = 1;
+    const f1 = c.createBiquadFilter(); f1.type = 'bandpass'; f1.Q.value = 3; f1.frequency.setValueAtTime(600, 0); f1.frequency.linearRampToValueAtTime(1000, 0.4); f1.frequency.linearRampToValueAtTime(500, 1.1);
+    pre.connect(f1); f1.connect(o);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 350; pre.connect(lp); lp.connect(o);
+    tone(c, pre, { type: 'sawtooth', f: 110 + r() * 20, f2: 75, sweep: 1.1, a: 0.12, hold: 0.4, d: 0.5, gain: 0.8, drive: 3 });
+    tone(c, pre, { type: 'sawtooth', f: 113 + r() * 20, f2: 77, sweep: 1.1, a: 0.12, hold: 0.4, d: 0.5, gain: 0.6, drive: 3 });
+    nz(c, o, { type: 'bandpass', f: 1200, q: 0.8, a: 0.15, hold: 0.3, d: 0.5, gain: 0.15, color: 'pink' });
+  } },
+  // seamless 2 s V8 loop: all partials complete whole cycles in the buffer
+  engine: { norm: 0.8, dur: 2.0, vars: 1, loop: true, fn: (c, o) => {
+    const fire = c.createGain(); fire.gain.value = 0.5;
+    const am = c.createOscillator(); am.frequency.value = 30; const amg = c.createGain(); amg.gain.value = 0.45; am.connect(amg); amg.connect(fire.gain);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 1.5;
+    fire.connect(lp);
+    const ws = c.createWaveShaper(); ws.curve = curve(2.2); lp.connect(ws); ws.connect(o);
+    for (const [f, g, t] of [[45, 0.7, 'sawtooth'], [60, 0.35, 'square'], [90, 0.3, 'sawtooth'], [30, 0.5, 'sine'], [120, 0.12, 'sawtooth']]) {
+      const osc = c.createOscillator(); osc.type = t; osc.frequency.value = f;
+      const og = c.createGain(); og.gain.value = g; osc.connect(og); og.connect(fire);
+      osc.start(0); osc.stop(2.0);
+    }
+    am.start(0); am.stop(2.0);
+  } },
 };
 
 // voice limiting: max simultaneous + minimum gap (seconds)
@@ -405,6 +558,13 @@ const LIMITS = {
   bonus_block: { max: 3, gap: 0.04 },
   boss_stomp: { max: 2, gap: 0.2 },
   explosion: { max: 4, gap: 0.06 },
+  zombie_groan: { max: 4, gap: 0.12 },
+  splat: { max: 6, gap: 0.025 },
+  splat_big: { max: 3, gap: 0.06 },
+  crunch: { max: 4, gap: 0.05 },
+  car_hit: { max: 5, gap: 0.03 },
+  barricade_hit: { max: 3, gap: 0.08 },
+  star: { max: 3, gap: 0.05 },
 };
 
 // ---------- Music ----------
@@ -428,7 +588,8 @@ class Music {
     this.padBus.connect(this.duck); this.bassBus.connect(this.duck);
     this.duck.connect(this.out); this.drumBus.connect(this.out);
     // arp through a dotted-8th ping-pong-ish delay
-    const dl = c.createDelay(1); dl.delayTime.value = (60 / this.bpm) * 0.75;
+    const dl = c.createDelay(1); dl.delayTime.value = (60 / this.bpm) * 0.75; this.dl = dl;
+    this.tr = 0;
     const fb = c.createGain(); fb.gain.value = 0.32;
     const dlf = c.createBiquadFilter(); dlf.type = 'lowpass'; dlf.frequency.value = 2800;
     const dlPan = c.createStereoPanner(); dlPan.pan.value = 0.45;
@@ -459,10 +620,20 @@ class Music {
       menu: { pad: 0.55, bass: 0.35, drum: 0.0, arp: 0.4 },
       run:  { pad: 0.42, bass: 0.62, drum: 0.75, arp: 0.42 },
       boss: { pad: 0.4, bass: 0.75, drum: 0.9, arp: 0.5 },
+      drive: { pad: 0.3, bass: 0.8, drum: 0.9, arp: 0.38 },
     }[mode];
     const ramp = (bus, v) => { bus.gain.cancelScheduledValues(t); bus.gain.setValueAtTime(bus.gain.value, t); bus.gain.linearRampToValueAtTime(v, t + 1.2); };
     ramp(this.padBus, lv.pad); ramp(this.bassBus, lv.bass); ramp(this.drumBus, lv.drum); ramp(this.arpBus, lv.arp);
     if (mode !== 'off' && !this.timer) this.start();
+  }
+
+  /** Region key + tempo (root as MIDI note, A2 = 45 is the written key). */
+  setKey(root = 45, bpm = 114) {
+    // stay within a fifth of the written key so the mix doesn't get muddy
+    let tr = (root - 45) % 12; if (tr > 6) tr -= 12; if (tr < -6) tr += 12;
+    this.tr = tr;
+    this.bpm = bpm;
+    this.dl.delayTime.setTargetAtTime((60 / bpm) * 0.75, this.c.currentTime, 0.2);
   }
 
   start() {
@@ -484,23 +655,24 @@ class Music {
   schedule(step, t, spb) {
     const bar = Math.floor(step / 16) % 8;
     const s = step % 16;
-    const chord = this.prog[bar];
-    const root = this.roots[bar];
+    const chord = this.prog[bar].map((n) => n + this.tr);
+    const root = this.roots[bar] + this.tr;
     const m = this.mode;
-    const run = m === 'run' || m === 'boss';
+    const drive = m === 'drive';
+    const run = m === 'run' || m === 'boss' || drive;
     const boss = m === 'boss';
 
     if (s === 0) this.pad(t, chord, spb * 16);
     // drums
     if (run) {
-      if (s % 4 === 0 || (boss && s === 14)) this.kick(t);
+      if (s % 4 === 0 || (boss && s === 14) || (drive && s === 10)) this.kick(t);
       if (s === 4 || s === 12) this.clap(t);
       if (s % 2 === 1) this.hat(t, s % 4 === 3 ? 0.11 : 0.06, s === 15 ? 0.1 : 0.025);
       if (boss && s % 2 === 0) this.hat(t, 0.035, 0.02);
     }
     // bass
     if (run) {
-      const pat = boss ? [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1] : [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+      const pat = boss ? [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1] : drive ? [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1] : [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0];
       if (pat[s]) this.bass(t, root + (s === 6 || s === 14 ? 12 : 0), spb * 1.6);
     } else if (s === 0) this.bass(t, root, spb * 14, true);
     // arp
@@ -632,6 +804,7 @@ export class AudioEngine {
     this.reverbIn.connect(revHP); revHP.connect(this.reverb); this.reverb.connect(revOut); revOut.connect(this.master);
     this.applyVolumes();
     this.music = new Music(this);
+    if (this.pendingKey) this.music.setKey(this.pendingKey.root, this.pendingKey.bpm);
     this.music.setMode(this.pendingMode);
     this.renderBank();
     document.addEventListener('visibilitychange', () => {
@@ -702,15 +875,55 @@ export class AudioEngine {
   applyVolumes() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.sfxBus.gain.setTargetAtTime(this.sfxVol * this.sfxVol * 1.1, t, 0.05);
-    this.musicBus.gain.setTargetAtTime(this.musicVol * this.musicVol * 0.9, t, 0.05);
+    const d = this.ducked ? 0.35 : 1;
+    this.sfxBus.gain.setTargetAtTime(this.sfxVol * this.sfxVol * 1.1 * d, t, 0.05);
+    this.musicBus.gain.setTargetAtTime(this.musicVol * this.musicVol * 0.9 * (this.ducked ? 0.5 : 1), t, 0.05);
   }
 
   setVolumes(sfx, music) { this.sfxVol = sfx; this.musicVol = music; this.applyVolumes(); }
 
-  setMusic(mode) {
+  setMusic(mode, key) {
     this.pendingMode = mode;
-    if (this.music) this.music.setMode(mode);
+    if (key) this.pendingKey = key;
+    if (this.music) {
+      if (key) this.music.setKey(key.root, key.bpm);
+      this.music.setMode(mode);
+    }
+  }
+
+  /** Pause ducking: quieter music, muffled effects. */
+  duck(on) {
+    this.ducked = on;
+    this.applyVolumes();
+  }
+
+  /** Start / stop a looping sound (engine hum). */
+  loop(name, on, o = {}) {
+    this.loops ||= {};
+    const cur = this.loops[name];
+    if (!on) {
+      if (cur && this.ctx) { const t = this.ctx.currentTime; cur.g.gain.setTargetAtTime(0, t, 0.15); cur.src.stop(t + 0.8); }
+      delete this.loops[name];
+      return;
+    }
+    if (cur || !this.ctx || !this.ready) return;
+    const buf = this.bank[name]?.[0];
+    if (!buf) return;
+    const c = this.ctx;
+    const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+    const g = c.createGain(); g.gain.value = 0;
+    g.gain.setTargetAtTime(o.vol ?? 0.5, c.currentTime, 0.2);
+    src.connect(g); g.connect(this.sfxBus);
+    src.start();
+    this.loops[name] = { src, g };
+  }
+
+  loopParams(name, o) {
+    const cur = this.loops?.[name];
+    if (!cur || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (o.rate !== undefined) cur.src.playbackRate.setTargetAtTime(o.rate, t, 0.08);
+    if (o.vol !== undefined) cur.g.gain.setTargetAtTime(this.ducked ? 0 : o.vol, t, 0.1);
   }
 
   /**

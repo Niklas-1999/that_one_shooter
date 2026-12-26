@@ -1,8 +1,11 @@
-// Visual effects: bullets, additive sparks/glows, smoke, physical debris,
-// shockwave rings and goo decals. Everything is pooled and instanced.
+// Visual effects: bullets, additive sparks/glows, smoke, physical debris
+// (smooth gore gibs and hard chunks), shockwave rings and ground decals.
+// Everything is pooled and instanced.
 
 import * as THREE from 'three';
-import { ROAD_HALF } from './config.js';
+
+/** Shared physics knobs (set per level: low gravity on the moon). */
+export const FXWorld = { gravity: 1 };
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -86,29 +89,37 @@ const POINT_VS = /* glsl */`
 attribute float aSize;
 attribute vec4 aColor;
 uniform float uScale;
+uniform float uFogNear, uFogFar;
 varying vec4 vColor;
+varying float vFog;
 void main() {
   vColor = aColor;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_PointSize = clamp(aSize * uScale / -mv.z, 0.0, 256.0);
+  vFog = smoothstep(uFogNear, uFogFar, -mv.z);
   gl_Position = projectionMatrix * mv;
 }`;
 const POINT_FS_ADD = /* glsl */`
 varying vec4 vColor;
+varying float vFog;
 void main() {
   vec2 d = gl_PointCoord - 0.5;
   float r = length(d) * 2.0;
   float a = smoothstep(1.0, 0.0, r);
   a *= a;
-  gl_FragColor = vec4(vColor.rgb, vColor.a * a);
+  gl_FragColor = vec4(vColor.rgb * (1.0 - vFog), vColor.a * a);
 }`;
 const POINT_FS_SMOKE = /* glsl */`
+uniform vec3 uFogColor;
 varying vec4 vColor;
+varying float vFog;
 void main() {
   vec2 d = gl_PointCoord - 0.5;
   float r = length(d) * 2.0;
   float a = smoothstep(1.0, 0.2, r);
-  gl_FragColor = vec4(vColor.rgb, vColor.a * a * 0.85);
+  // soft puffy shading: lighter on top
+  vec3 c = vColor.rgb * (1.05 - d.y * 0.5);
+  gl_FragColor = vec4(mix(c, uFogColor, vFog), vColor.a * a * 0.85);
 }`;
 
 export class PointFX {
@@ -125,7 +136,7 @@ export class PointFX {
     this.geo.setAttribute('aSize', this.aSize);
     this.geo.setAttribute('aColor', this.aColor);
     this.geo.setDrawRange(0, 0);
-    this.uniforms = { uScale: { value: 500 } };
+    this.uniforms = { uScale: { value: 500 }, uFogNear: { value: 100 }, uFogFar: { value: 400 }, uFogColor: { value: new THREE.Color(0x888888) } };
     this.mat = new THREE.ShaderMaterial({
       vertexShader: POINT_VS,
       fragmentShader: additive ? POINT_FS_ADD : POINT_FS_SMOKE,
@@ -188,13 +199,15 @@ export class PointFX {
 
 // ---------------------------------------------------------------- Debris (lit chunks)
 export class Debris {
-  constructor(scene, max = 700) {
+  constructor(scene, max = 700, gore = false) {
     this.max = max; this.n = 0;
     const F = (k = 1) => new Float32Array(max * k);
     this.p = F(3); this.v = F(3); this.r = F(3); this.w = F(3); this.life = F(); this.maxLife = F(); this.size = F(); this.c = F(3);
     this.bounced = new Uint8Array(max);
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.05 });
+    const geo = gore ? new THREE.IcosahedronGeometry(0.62, 1) : new THREE.BoxGeometry(1, 1, 1);
+    if (gore) geo.scale(1, 0.75, 1.15);
+    const mat = new THREE.MeshStandardMaterial({ roughness: gore ? 0.28 : 0.6, metalness: 0.05 });
+    this.gore = gore;
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
@@ -227,18 +240,18 @@ export class Debris {
   update(dt) {
     for (let i = this.n - 1; i >= 0; i--) {
       this.life[i] -= dt;
-      if (this.life[i] <= 0 || this.p[i * 3 + 1] < -7) this.copy(i, --this.n);
+      if (this.life[i] <= 0) this.copy(i, --this.n);
     }
     const arr = this.mesh.instanceMatrix.array, ca = this.mesh.instanceColor.array;
     for (let i = 0; i < this.n; i++) {
       const p = this.p, v = this.v;
-      v[i * 3 + 1] -= 26 * dt;
+      v[i * 3 + 1] -= 26 * FXWorld.gravity * dt;
       p[i * 3] += v[i * 3] * dt; p[i * 3 + 1] += v[i * 3 + 1] * dt; p[i * 3 + 2] += v[i * 3 + 2] * dt;
-      const onDeck = Math.abs(p[i * 3]) < ROAD_HALF + 0.9;
       const s = this.size[i];
-      if (onDeck && p[i * 3 + 1] < s * 0.5 && v[i * 3 + 1] < 0) {
-        p[i * 3 + 1] = s * 0.5;
-        v[i * 3 + 1] *= -0.35; v[i * 3] *= 0.6; v[i * 3 + 2] *= 0.6;
+      if (p[i * 3 + 1] < s * 0.4 && v[i * 3 + 1] < 0) {
+        p[i * 3 + 1] = s * 0.4;
+        const k = this.gore ? 0.15 : 0.35;
+        v[i * 3 + 1] *= -k; v[i * 3] *= this.gore ? 0.35 : 0.6; v[i * 3 + 2] *= this.gore ? 0.35 : 0.6;
         for (let k = 0; k < 3; k++) this.w[i * 3 + k] *= 0.5;
         if (!this.bounced[i]) { this.bounced[i] = 1; if (this.onSplat) this.onSplat(p[i * 3], p[i * 3 + 2], this.c, i); }
       }
@@ -248,7 +261,8 @@ export class Debris {
       _p.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       _e.set(this.r[i * 3], this.r[i * 3 + 1], this.r[i * 3 + 2]);
       _q.setFromEuler(_e);
-      _s.set(sc, sc, sc);
+      // gore squashes flat once it has landed
+      if (this.gore && this.bounced[i]) _s.set(sc * 1.3, sc * 0.35, sc * 1.3); else _s.set(sc, sc, sc);
       _m.compose(_p, _q, _s);
       _m.toArray(arr, i * 16);
       ca[i * 3] = this.c[i * 3]; ca[i * 3 + 1] = this.c[i * 3 + 1]; ca[i * 3 + 2] = this.c[i * 3 + 2];
@@ -318,7 +332,7 @@ export class Decals {
     for (let k = 0; k < 7; k++) { g.beginPath(); g.arc(64 + (Math.random() - 0.5) * 110, 64 + (Math.random() - 0.5) * 110, 4 + Math.random() * 8, 0, 7); g.fill(); }
     const tex = new THREE.CanvasTexture(cv);
     const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.25, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.25, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
     this.mesh.frustumCulled = false;
@@ -330,7 +344,7 @@ export class Decals {
 
   add(x, z, size, color) {
     const i = this.i++ % this.max;
-    _p.set(x, 0.015 + (i % 7) * 0.001, z);
+    _p.set(x, 0.03 + (i % 9) * 0.0015, z);
     _e.set(0, Math.random() * 6.28, 0); _q.setFromEuler(_e);
     _s.set(size, 1, size);
     _m.compose(_p, _q, _s);

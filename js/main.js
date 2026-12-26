@@ -1,4 +1,4 @@
-// Boot: load font, build the game, run the frame loop.
+// Boot: load font, build the game, run the frame loop, open the world map.
 
 import { UI } from './ui.js';
 import { Audio } from './audio.js';
@@ -29,7 +29,6 @@ async function boot() {
     return;
   }
   ui.bind(game);
-  game.setupMenuSquad();
   game.warmup();
   window.__game = game; // handy for debugging from the console
 
@@ -51,7 +50,7 @@ async function boot() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fatal('Graphics context lost — please reload the page.'); });
 
   // Give the GPU a couple of frames to compile shaders before showing "tap to start".
-  setTimeout(() => ui.loadingReady(() => game.enterMenu()), 350);
+  setTimeout(() => ui.loadingReady(() => game.toMap()), 350);
 
   // Keep the save fresh while playing.
   setInterval(() => { Save.data.stats.playTime += 10; Save.saveSoon(); }, 10000);
